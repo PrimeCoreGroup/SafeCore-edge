@@ -16,6 +16,7 @@ El servicio recibe temperatura, gas y aceleración. Guarda cada lectura antes de
 - Cola persistente en SQLite, reintentos con espera progresiva y estado de entrega.
 - Autenticación ante el backend con el secreto del dispositivo, envío de lecturas y heartbeat.
 - Asociación de cada lectura con el UUID del sensor registrado, configurada en el gateway por tipo.
+- Reporte de salud cada 30 segundos con los seis componentes registrados: sensores `Ok` si tienen una lectura válida de los últimos 90 segundos, `Fault` si la temperatura es `-127 °C`, y `Disconnected` si no hay señal reciente. Los actuadores permanecen `Disconnected` hasta disponer de una prueba física verificable.
 - Firmware que añade envío al gateway al sketch físico original sin cambiar la lógica de las alarmas locales.
 
 **Límites de esta versión**
@@ -92,6 +93,8 @@ Editar `.env` y colocar el UUID y secreto reales del nodo, una clave local larga
 
 Para relacionar las lecturas con los sensores registrados del nodo, colocar también en `.env` los UUID de los componentes `Temperature`, `Gas` y `MPU6050` en `SAFECORE_TEMPERATURE_COMPONENT_ID`, `SAFECORE_GAS_COMPONENT_ID` y `SAFECORE_ACCELEROMETER_COMPONENT_ID`. Son UUID de **componentes**, distintos del UUID del nodo. El ESP32 no necesita esos datos: el gateway agrega `componentId` al cuerpo enviado al backend. Los tres UUID deben configurarse juntos y ser diferentes; si están vacíos, el servicio conserva el envío anterior sin asociación.
 
+Para reportar también los actuadores registrados en la petición de salud, configurar `SAFECORE_LED_COMPONENT_ID`, `SAFECORE_BUZZER_COMPONENT_ID` y `SAFECORE_SERVO_COMPONENT_ID`. Esta versión informa los tres como `Disconnected` porque todavía no recibe confirmación física de su funcionamiento. En el prototipo actual se usa un relé; el componente `Servo` de la web no representa fielmente ese hardware.
+
 ```powershell
 .\.venv\Scripts\python.exe app.py
 ```
@@ -108,7 +111,7 @@ La guía de instalación y pruebas con el equipo físico se entrega como PDF apa
 
 Si el ESP32 no incluye `captured_at`, el gateway usa la hora UTC de recepción. Por ello, tras una caída de la red local, la hora registrada puede ser posterior al momento real de medición.
 
-La asociación con `componentId` permite que el backend registre la última señal del sensor correspondiente. El estado `Disconnected` no cambia automáticamente a `Ok` con una lectura en la versión actual del backend; el reporte de salud por componente es un paso independiente.
+La asociación con `componentId` permite que el backend registre la última señal del sensor correspondiente. El reporte de salud actualiza `Status` y `LastSeenAt` de los componentes incluidos; por ello los sensores recientes pasan a `Ok` sin requerir un cambio en el backend. **Para un componente `Disconnected`, `LastSeenAt` indica cuándo el backend recibió el reporte de estado del gateway; no demuestra que el componente haya respondido físicamente.**
 
 ## Contrato de la API local
 

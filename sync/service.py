@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from shared.infrastructure.database import db
 from sync.client import CloudError, SafeCoreClient
+from sync.health import build_component_health
 from telemetry.infrastructure.models import SensorReading
 
 log = logging.getLogger(__name__)
@@ -51,14 +52,14 @@ def run_worker(settings: dict) -> None:
     last_heartbeat = 0.0
     while True:
         try:
-            if process_once(client):
-                continue
             if time.monotonic() - last_heartbeat >= 30 and settings.get("DEVICE_SECRET"):
                 last_heartbeat = time.monotonic()
                 try:
-                    client.heartbeat()
+                    client.heartbeat(build_component_health(settings))
                 except CloudError as exc:
                     log.warning("Heartbeat pendiente: %s", exc)
+            if process_once(client):
+                continue
         except Exception:
             log.exception("Error inesperado en sincronización")
         time.sleep(settings.get("SYNC_INTERVAL", 5))

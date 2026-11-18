@@ -3,13 +3,15 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
 from app import create_app
-from config import read_sensor_component_ids, read_settings
+from config import read_actuator_component_ids, read_sensor_component_ids, read_settings
 from shared.infrastructure.database import db
 from sync.client import CloudError, SafeCoreClient
+from sync.health import build_component_health
 from sync.service import process_once
 from telemetry.infrastructure.models import SensorReading
 
@@ -19,6 +21,11 @@ COMPONENTS = {
     "Temperature": "a1111111-1111-4111-8111-111111111111",
     "Gas": "b2222222-2222-4222-8222-222222222222",
     "Accelerometer": "c3333333-3333-4333-8333-333333333333",
+}
+ACTUATORS = {
+    "Led": "d4444444-4444-4444-8444-444444444444",
+    "Buzzer": "e5555555-5555-4555-8555-555555555555",
+    "Servo": "f6666666-6666-4666-8666-666666666666",
 }
 
 
@@ -170,6 +177,35 @@ class EdgeTests(unittest.TestCase):
         }, clear=True):
             with self.assertRaises(ValueError):
                 read_settings()
+        actuator_names = ("SAFECORE_LED_COMPONENT_ID", "SAFECORE_BUZZER_COMPONENT_ID",
+                          "SAFECORE_SERVO_COMPONENT_ID")
+        with patch.dict(os.environ, dict(zip(actuator_names, ACTUATORS.values())), clear=True):
+            self.assertEqual(read_actuator_component_ids(), ACTUATORS)
+
+    def test_health_reports_recent_sensors_without_claiming_actuators_work(self):
+        self.settings["SENSOR_COMPONENT_IDS"] = COMPONENTS
+        self.settings["ACTUATOR_COMPONENT_IDS"] = ACTUATORS
+        self.app = create_app(self.settings)
+        self.client = self.app.test_client()
+        self.assertEqual(self.post(event="temp-ok").status_code, 201)
+        for index, (kind, fields) in enumerate([
+            ("Gas", {"measured_value": 300, "digital_alarm": False}),
+            ("Accelerometer", {"axis_x": 1, "axis_y": -2, "axis_z": 16384}),
+        ]):
+            response = self.client.post("/api/v1/sensor-readings", headers=self.headers,
+                                        json={"device_id": DEVICE, "event_id": f"health-{index}",
+                                              "sensor_type": kind, **fields})
+            self.assertEqual(response.status_code, 201)
+        report = build_component_health(self.settings)
+        self.assertEqual({entry["componentId"]: entry["status"] for entry in report}, {
+            **{component_id: "Ok" for component_id in COMPONENTS.values()},
+            **{component_id: "Disconnected" for component_id in ACTUATORS.values()},
+        })
+        self.assertEqual(self.post(event="temp-fault", value=-127).status_code, 201)
+        report = build_component_health(self.settings)
+        self.assertEqual(report[0], {"componentId": COMPONENTS["Temperature"], "status": "Fault"})
+        stale = build_component_health(self.settings, datetime.now(timezone.utc) + timedelta(seconds=91))
+        self.assertTrue(all(entry["status"] == "Disconnected" for entry in stale))
 
     def test_cloud_token_and_create_contract(self):
         calls = []
@@ -186,6 +222,23 @@ class EdgeTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0][1], {"deviceId": DEVICE, "secret": "backend-secret"})
         self.assertEqual(calls[1][2]["Authorization"], "Bearer jwt")
+
+    def test_health_request_sends_component_statuses(self):
+        calls = []
+
+        def reply(request, timeout):
+            calls.append((request.full_url, json.loads(request.data)))
+            if request.full_url.endswith("/device-token"):
+                return FakeHttpResponse(200, b'{"accessToken":"jwt","expiresInSeconds":900}')
+            return FakeHttpResponse(204, b"")
+
+        report = [{"componentId": COMPONENTS["Temperature"], "status": "Ok"}]
+        cloud = SafeCoreClient("https://backend.example", DEVICE, "backend-secret")
+        with patch("sync.client.urlopen", side_effect=reply):
+            cloud.heartbeat(report)
+        self.assertEqual(calls[1], (
+            f"https://backend.example/api/devices/{DEVICE}/health", {"components": report},
+        ))
 
 
 if __name__ == "__main__":

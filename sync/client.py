@@ -61,10 +61,10 @@ class SafeCoreClient:
         if status != 201:
             raise CloudError(f"Respuesta inesperada del backend: {status}")
 
-    def heartbeat(self) -> None:
+    def heartbeat(self, components: list[dict[str, str]] | None = None) -> None:
         try:
             status, _ = self._post(f"/api/devices/{self.device_id}/health",
-                                    {"components": []}, self._valid_token())
+                                    {"components": components or []}, self._valid_token())
         except CloudError as exc:
             if exc.status == 401:
                 self.token = ""
