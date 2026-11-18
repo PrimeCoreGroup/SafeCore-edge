@@ -4,8 +4,9 @@ from telemetry.infrastructure.models import SensorReading
 from telemetry.infrastructure.repositories import ReadingRepository
 
 
-def receive(raw: dict, device_id: str) -> tuple[int, dict]:
-    event_id, fingerprint, payload = normalize(raw, device_id)
+def receive(raw: dict, device_id: str,
+            sensor_component_ids: dict[str, str] | None = None) -> tuple[int, dict]:
+    event_id, fingerprint, payload = normalize(raw, device_id, sensor_component_ids)
     repo = ReadingRepository()
     existing = repo.find(device_id, event_id)
     if existing is not None:

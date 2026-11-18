@@ -37,6 +37,8 @@ def create_app(settings: dict | None = None) -> Flask:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = read_settings()
+    if not settings["SENSOR_COMPONENT_IDS"]:
+        logging.warning("Sin UUID de componentes: las lecturas se enviarán sin componentId")
     app = create_app(settings)
     from sync.service import run_worker
     thread = threading.Thread(target=run_worker, args=(settings,), daemon=True, name="safecore-sync")

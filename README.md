@@ -15,6 +15,7 @@ El servicio recibe temperatura, gas y aceleración. Guarda cada lectura antes de
 - Idempotencia local: un mismo `event_id` con los mismos datos no crea otra lectura.
 - Cola persistente en SQLite, reintentos con espera progresiva y estado de entrega.
 - Autenticación ante el backend con el secreto del dispositivo, envío de lecturas y heartbeat.
+- Asociación de cada lectura con el UUID del sensor registrado, configurada en el gateway por tipo.
 - Firmware que añade envío al gateway al sketch físico original sin cambiar la lógica de las alarmas locales.
 
 **Límites de esta versión**
@@ -22,6 +23,7 @@ El servicio recibe temperatura, gas y aceleración. Guarda cada lectura antes de
 - El ESP32 conserva temporalmente en RAM hasta 192 lecturas mientras no puede llegar al gateway. Se pierden si se reinicia o se llena la cola.
 - El backend actual no admite `event_id`. Una respuesta perdida después de aceptar una lectura podría ocasionar un duplicado en la nube.
 - El gateway debe permanecer encendido en la misma red local que el ESP32. La aplicación web no participa en la recepción local.
+- Si aún no se configuran los tres UUID de sensores, las lecturas continúan sin `componentId` y la web puede mostrar valores por tipo sin actualizar la señal individual del sensor.
 
 ## ¿Por qué organizarlo por contextos?
 
@@ -88,6 +90,8 @@ Copy-Item .env.example .env
 
 Editar `.env` y colocar el UUID y secreto reales del nodo, una clave local larga y la URL HTTPS del backend. Iniciar:
 
+Para relacionar las lecturas con los sensores registrados del nodo, colocar también en `.env` los UUID de los componentes `Temperature`, `Gas` y `MPU6050` en `SAFECORE_TEMPERATURE_COMPONENT_ID`, `SAFECORE_GAS_COMPONENT_ID` y `SAFECORE_ACCELEROMETER_COMPONENT_ID`. Son UUID de **componentes**, distintos del UUID del nodo. El ESP32 no necesita esos datos: el gateway agrega `componentId` al cuerpo enviado al backend. Los tres UUID deben configurarse juntos y ser diferentes; si están vacíos, el servicio conserva el envío anterior sin asociación.
+
 ```powershell
 .\.venv\Scripts\python.exe app.py
 ```
@@ -103,6 +107,8 @@ La guía de instalación y pruebas con el equipo físico se entrega como PDF apa
 `app.py` crea la base SQLite y sus tablas si aún no existen, registra el nodo configurado, inicia la API local y arranca un trabajador de sincronización. Una lectura nueva pasa a `pending`; después del envío confirmado pasa a `delivered`. Una lectura rechazada de manera permanente pasa a `rejected` y conserva el motivo en SQLite.
 
 Si el ESP32 no incluye `captured_at`, el gateway usa la hora UTC de recepción. Por ello, tras una caída de la red local, la hora registrada puede ser posterior al momento real de medición.
+
+La asociación con `componentId` permite que el backend registre la última señal del sensor correspondiente. El estado `Disconnected` no cambia automáticamente a `Ok` con una lectura en la versión actual del backend; el reporte de salud por componente es un paso independiente.
 
 ## Contrato de la API local
 

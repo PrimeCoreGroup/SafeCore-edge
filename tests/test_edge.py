@@ -1,11 +1,13 @@
 """Pruebas de la ingesta local y la sincronización sin hardware ni Internet."""
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from app import create_app
+from config import read_sensor_component_ids, read_settings
 from shared.infrastructure.database import db
 from sync.client import CloudError, SafeCoreClient
 from sync.service import process_once
@@ -13,6 +15,11 @@ from telemetry.infrastructure.models import SensorReading
 
 DEVICE = "12345678-1234-4234-8234-123456789abc"
 KEY = "clave-local-de-prueba"
+COMPONENTS = {
+    "Temperature": "a1111111-1111-4111-8111-111111111111",
+    "Gas": "b2222222-2222-4222-8222-222222222222",
+    "Accelerometer": "c3333333-3333-4333-8333-333333333333",
+}
 
 
 class FakeCloud:
@@ -120,6 +127,49 @@ class EdgeTests(unittest.TestCase):
         path = "/api/v1/status?device_id=" + DEVICE
         self.assertEqual(self.client.get(path).status_code, 401)
         self.assertEqual(self.client.get(path, headers=self.headers).json["pending"], 1)
+
+    def test_sensor_readings_are_associated_at_gateway(self):
+        self.settings["SENSOR_COMPONENT_IDS"] = COMPONENTS
+        self.app = create_app(self.settings)
+        self.client = self.app.test_client()
+        samples = [
+            ("Temperature", {"measured_value": 25.5}),
+            ("Gas", {"measured_value": 300, "digital_alarm": False}),
+            ("Accelerometer", {"axis_x": 1, "axis_y": -2, "axis_z": 16384}),
+        ]
+        for index, (kind, fields) in enumerate(samples):
+            response = self.client.post("/api/v1/sensor-readings", headers=self.headers,
+                                        json={"device_id": DEVICE, "event_id": f"sensor-{index}",
+                                              "sensor_type": kind, **fields})
+            self.assertEqual(response.status_code, 201)
+        cloud = FakeCloud()
+        for _ in samples:
+            self.assertTrue(process_once(cloud))
+        self.assertEqual(
+            {reading["sensorType"]: reading["componentId"] for reading in cloud.received},
+            COMPONENTS,
+        )
+
+    def test_component_configuration_requires_three_distinct_uuids(self):
+        names = ("SAFECORE_TEMPERATURE_COMPONENT_ID", "SAFECORE_GAS_COMPONENT_ID",
+                 "SAFECORE_ACCELEROMETER_COMPONENT_ID")
+        with patch.dict(os.environ, dict(zip(names, COMPONENTS.values())), clear=True):
+            self.assertEqual(read_sensor_component_ids(), COMPONENTS)
+        with patch.dict(os.environ, {names[0]: COMPONENTS["Temperature"]}, clear=True):
+            with self.assertRaises(ValueError):
+                read_sensor_component_ids()
+        with patch.dict(os.environ, dict(zip(names, ["no-es-uuid", *list(COMPONENTS.values())[1:]])), clear=True):
+            with self.assertRaises(ValueError):
+                read_sensor_component_ids()
+        with patch.dict(os.environ, dict(zip(names, [COMPONENTS["Temperature"]] * 3)), clear=True):
+            with self.assertRaises(ValueError):
+                read_sensor_component_ids()
+        with patch.dict(os.environ, {
+            **dict(zip(names, COMPONENTS.values())),
+            "SAFECORE_DEVICE_ID": COMPONENTS["Temperature"],
+        }, clear=True):
+            with self.assertRaises(ValueError):
+                read_settings()
 
     def test_cloud_token_and_create_contract(self):
         calls = []

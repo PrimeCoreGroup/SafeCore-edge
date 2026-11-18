@@ -24,7 +24,10 @@ def ingest():
     if not isinstance(device_id, str) or not authorized(device_id):
         return jsonify(error="Credenciales inválidas"), 401
     try:
-        status, result = receive(data, device_id)
+        status, result = receive(
+            data, device_id,
+            current_app.config["EDGE_SETTINGS"].get("SENSOR_COMPONENT_IDS"),
+        )
     except ReadingError as exc:
         return jsonify(error=str(exc)), 400
     return jsonify(result), status

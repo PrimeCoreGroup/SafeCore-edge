@@ -18,7 +18,8 @@ def _number(value, name: str, minimum: float, maximum: float):
     return value
 
 
-def normalize(raw: dict, expected_device: str) -> tuple[str, str, str]:
+def normalize(raw: dict, expected_device: str,
+              sensor_component_ids: dict[str, str] | None = None) -> tuple[str, str, str]:
     if not isinstance(raw, dict):
         raise ReadingError("Se requiere un objeto JSON")
     if raw.get("device_id") != expected_device:
@@ -66,5 +67,8 @@ def normalize(raw: dict, expected_device: str) -> tuple[str, str, str]:
     canonical = json.dumps(source, sort_keys=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
     outbound = {"deviceId": expected_device, **source}
+    component_id = (sensor_component_ids or {}).get(kind)
+    if component_id:
+        outbound["componentId"] = component_id
     outbound.setdefault("capturedAt", datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
     return event_id, fingerprint, json.dumps(outbound, separators=(",", ":"))
