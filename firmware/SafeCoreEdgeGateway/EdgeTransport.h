@@ -15,6 +15,16 @@
 // Transporte añadido al sketch físico original. No decide ni modifica alarmas.
 // La cola es RAM: protege cortes breves de Wi-Fi/gateway, pero no reinicios.
 namespace edge {
+
+void logWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    Serial.printf("Edge Wi-Fi desconectado (motivo %u)\n",
+                  info.wifi_sta_disconnected.reason);
+  } else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+    Serial.printf("Edge Wi-Fi IP: %s\n", WiFi.localIP().toString().c_str());
+  }
+}
+
 constexpr uint16_t CAPACITY = 192;
 constexpr uint32_t PUBLISH_MS = 10000;
 constexpr uint32_t WIFI_RETRY_MS = 10000;
@@ -117,6 +127,7 @@ int send(const Reading &reading) {
 }
 
 void networkTask(void *) {
+  WiFi.onEvent(logWifiEvent);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   uint32_t lastWifiTry = 0;

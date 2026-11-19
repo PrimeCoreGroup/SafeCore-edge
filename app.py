@@ -41,6 +41,8 @@ def main() -> None:
         logging.warning("Sin UUID de componentes: las lecturas se enviarán sin componentId")
     app = create_app(settings)
     from sync.service import run_worker
+import utils.transport
+import utils.session
     thread = threading.Thread(target=run_worker, args=(settings,), daemon=True, name="safecore-sync")
     thread.start()
     app.run(host=settings["HOST"], port=settings["PORT"], debug=False, use_reloader=False, threaded=True)
