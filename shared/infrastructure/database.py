@@ -15,4 +15,5 @@ def configure_database(path: str) -> None:
     db.connect(reuse_if_open=True)
     from iam.infrastructure.models import Device
     from telemetry.infrastructure.models import SensorReading
-    db.create_tables([Device, SensorReading], safe=True)
+    from seismic.infrastructure.models import SeismicEvent
+    db.create_tables([Device, SensorReading, SeismicEvent], safe=True)

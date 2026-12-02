@@ -61,6 +61,18 @@ class SafeCoreClient:
         if status != 201:
             raise CloudError(f"Respuesta inesperada del backend: {status}")
 
+    def send_event(self, payload: dict) -> dict | None:
+        """Envía un evento sísmico. 201 = alerta creada/agrupada, 200 = ya recibido."""
+        try:
+            status, body = self._post("/api/edge/events", payload, self._valid_token())
+        except CloudError as exc:
+            if exc.status == 401:
+                self.token = ""
+            raise
+        if status not in (200, 201):
+            raise CloudError(f"Respuesta inesperada del backend: {status}")
+        return body if isinstance(body, dict) else None
+
     def heartbeat(self, components: list[dict[str, str]] | None = None) -> None:
         try:
             status, _ = self._post(f"/api/devices/{self.device_id}/health",

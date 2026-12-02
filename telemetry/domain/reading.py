@@ -64,11 +64,18 @@ def normalize(raw: dict, expected_device: str,
         if dt > datetime.now(timezone.utc) + timedelta(minutes=5):
             raise ReadingError("captured_at no puede superar cinco minutos en el futuro")
         source["capturedAt"] = dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    age_ms = raw.get("age_ms")
+    if age_ms is not None:
+        # Milisegundos que la lectura pasó en la cola RAM del ESP32 (sin reloj
+        # de tiempo real). Cambia en cada reintento: no entra en la huella.
+        if isinstance(age_ms, bool) or not isinstance(age_ms, int) or not 0 <= age_ms <= 7 * 24 * 3600 * 1000:
+            raise ReadingError("age_ms debe ser un entero entre 0 y 604800000")
     canonical = json.dumps(source, sort_keys=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
     outbound = {"deviceId": expected_device, **source}
     component_id = (sensor_component_ids or {}).get(kind)
     if component_id:
         outbound["componentId"] = component_id
-    outbound.setdefault("capturedAt", datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
+    estimated = datetime.now(timezone.utc) - timedelta(milliseconds=age_ms or 0)
+    outbound.setdefault("capturedAt", estimated.isoformat().replace("+00:00", "Z"))
     return event_id, fingerprint, json.dumps(outbound, separators=(",", ":"))

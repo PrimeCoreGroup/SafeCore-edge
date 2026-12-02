@@ -4,7 +4,16 @@
 
 El servicio recibe temperatura, gas y aceleración. Guarda cada lectura antes de intentar enviarla al backend de SafeCore. Si Internet falla, las lecturas permanecen en el equipo local y se sincronizan al recuperarse la conexión. El ESP32 controla el LED, el buzzer y el relé de forma independiente del servicio.
 
-**Base del firmware:** `SafeCoreEdgeGateway.ino` parte directamente del sketch original que el equipo usa actualmente en el prototipo. Las únicas adiciones a ese archivo son la inclusión de `EdgeTransport.h`, el arranque de la tarea de red en `setup()` y la copia de las lecturas a la cola en `loop()`. Los pines, lecturas, umbrales, avisos serie y acciones de alarma del sketch original se conservan. El Edge anterior de envío directo no es la base de esta variante.
+**Base del firmware:** `SafeCoreEdgeGateway.ino` es el sketch **SafeCore v3.0** de la maqueta (MPU6050 con RMS, MQ-2, DS18B20, tres servos, bocina, LEDs y relé) con el transporte añadido. Las adiciones están marcadas `EDGE`: inclusión de `EdgeTransport.h`, copia de las últimas lecturas crudas, aviso de cada evento sísmico confirmado (`edgeReportSeismic`) y arranque de la tarea de red. Pines, umbrales, bocina, servos y relé de la v3.0 no cambian. (La versión anterior del repositorio partía de un sketch previo sin servos ni detección RMS.)
+
+## Detección sísmica (ESP32 → Edge → backend)
+
+1. El ESP32 calcula el RMS de la aceleración dinámica (m/s², ventana de 20 muestras cada 50 ms) y confirma el movimiento durante 200 ms (umbrales de la v3.0: leve ≥ 2,5 m/s², fuerte ≥ 5,0 m/s²). La alarma local actúa de inmediato, con o sin red.
+2. Envía el evento al gateway por `POST /api/v1/seismic-events` con prioridad sobre las lecturas y el mismo `event_id` en cada reintento.
+3. El gateway **vuelve a clasificar** con sus umbrales configurables (`EDGE_SEISMIC_*` en `.env`), descarta lo que no los alcanza, agrupa repeticiones del mismo movimiento (`EDGE_SEISMIC_MERGE_SECONDS`) y lo guarda en SQLite antes de enviarlo.
+4. El trabajador de sincronización entrega primero los eventos (`POST /api/edge/events`, reintento máximo cada 15 s) y después las lecturas. Sin Internet, todo queda en cola y se entrega al volver la conexión, sin duplicados.
+
+Los valores de los umbrales son los configurados en la maqueta; no son magnitudes sísmicas reales. Deben calibrarse con la maqueta física.
 
 ## Alcance actual
 
@@ -22,7 +31,7 @@ El servicio recibe temperatura, gas y aceleración. Guarda cada lectura antes de
 **Límites de esta versión**
 
 - El ESP32 conserva temporalmente en RAM hasta 192 lecturas mientras no puede llegar al gateway. Se pierden si se reinicia o se llena la cola.
-- El backend actual no admite `event_id`. Una respuesta perdida después de aceptar una lectura podría ocasionar un duplicado en la nube.
+- Las **lecturas** periódicas siguen sin `event_id` en el backend: una respuesta perdida podría duplicar una lectura en el historial. Los **eventos sísmicos** sí son idempotentes en el backend (`deviceId` + `eventId`).
 - El gateway debe permanecer encendido en la misma red local que el ESP32. La aplicación web no participa en la recepción local.
 - Si aún no se configuran los tres UUID de sensores, las lecturas continúan sin `componentId` y la web puede mostrar valores por tipo sin actualizar la señal individual del sensor.
 
@@ -145,11 +154,23 @@ Campos por sensor:
 
 `captured_at` es opcional y debe tener fecha ISO 8601 con zona horaria. `event_id` debe repetirse sin cambios al reintentar la misma lectura. La primera recepción responde `201`; un reintento idéntico, `200`; el mismo ID con datos diferentes, `409`. Datos inválidos responden `400` y una clave inválida, `401`.
 
+### Guardar evento sísmico
+
+`POST /api/v1/seismic-events`
+
+```json
+{"device_id":"UUID_DEL_NODO","event_id":"8F3A1C2B9D0E4F11-0000002A","rms_ms2":3.1,"peak_ms2":4.6,"duration_ms":250,"sample_count":20,"local_level":1,"age_ms":120}
+```
+
+`age_ms` (opcional) son los milisegundos que el evento pasó en la cola del ESP32; el gateway calcula con él la hora del evento. Respuestas: `201` con `status` = `pending` (se enviará), `discarded` (no alcanza los umbrales) o `merged` (repetición agrupada); `200` reintento idéntico; `409` mismo `event_id` con datos distintos; `400` datos inválidos; `401` clave inválida.
+
+Las lecturas también aceptan `age_ms` (no forma parte de la huella de idempotencia).
+
 ### Consultar estado
 
 `GET /api/v1/status?device_id=UUID_DEL_NODO`
 
-Devuelve las cantidades `pending`, `delivered` y `rejected`. No modifica las lecturas.
+Devuelve las cantidades `pending`, `delivered` y `rejected` de lecturas y, en `seismic_events`, las de eventos sísmicos. No modifica nada.
 
 ## Pruebas
 

@@ -6,6 +6,7 @@ from iam.application.service import authenticate
 from telemetry.application.service import receive
 from telemetry.domain.reading import ReadingError
 from telemetry.infrastructure.models import SensorReading
+from seismic.infrastructure.models import SeismicEvent
 
 blueprint = Blueprint("telemetry", __name__)
 
@@ -41,5 +42,10 @@ def status():
     counts = {r.status: r.count for r in SensorReading.select(
         SensorReading.status, fn.COUNT(SensorReading.id).alias("count")
     ).group_by(SensorReading.status)}
+    events = {r.status: r.count for r in SeismicEvent.select(
+        SeismicEvent.status, fn.COUNT(SeismicEvent.id).alias("count")
+    ).group_by(SeismicEvent.status)}
     return jsonify(device_id=device_id, pending=counts.get("pending", 0),
-                   delivered=counts.get("delivered", 0), rejected=counts.get("rejected", 0))
+                   delivered=counts.get("delivered", 0), rejected=counts.get("rejected", 0),
+                   seismic_events={key: events.get(key, 0) for key in
+                                   ("pending", "delivered", "rejected", "discarded", "merged")})
