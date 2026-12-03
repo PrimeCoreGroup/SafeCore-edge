@@ -189,6 +189,10 @@ Para la prueba física, verificar las alarmas con y sin Internet, observar `Lect
 - El enlace local usa HTTP dentro de una red de confianza. El envío a la nube verifica el certificado HTTPS.
 - La clave local y el secreto del backend son diferentes. El secreto del backend permanece en el gateway.
 
+## Documentación
+
+La carpeta [`docs/`](docs/README.md) reúne las [historias de usuario](docs/historias-de-usuario.md) y los [diagramas](docs/diagramas.md) del proyecto, junto con los umbrales del firmware.
+
 ## Origen y licencia
 
 Este proyecto adapta el repositorio [Smart Band Edge Service](https://github.com/upc-pre-202620-si572-8725-IoT/smart-band-edge-service-master) al caso SafeCore. Se conserva la [licencia MIT de la plantilla](LICENSE.md).

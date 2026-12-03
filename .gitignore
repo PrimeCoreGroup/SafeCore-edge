@@ -1,5 +1,4 @@
 # Credenciales y datos locales
-.env
 firmware/SafeCoreEdgeGateway/config.h
 data/
 
@@ -15,3 +14,5 @@ output/
 tmp/
 *.zip
 tests/e2e/last_edge.log
+config.bat
+node_modules

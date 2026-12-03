@@ -47,6 +47,8 @@ def main() -> None:
                  seismic["LIGHT_MS2"], seismic["STRONG_MS2"], seismic["MIN_DURATION_MS"], seismic["MERGE_SECONDS"])
     app = create_app(settings)
     from sync.service import run_worker
+import utils.transport
+import utils.session
     thread = threading.Thread(target=run_worker, args=(settings,), daemon=True, name="safecore-sync")
     thread.start()
     app.run(host=settings["HOST"], port=settings["PORT"], debug=False, use_reloader=False, threaded=True)
